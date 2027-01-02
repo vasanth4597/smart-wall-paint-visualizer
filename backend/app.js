@@ -19,6 +19,7 @@ const aiRoutes = require('./routes/aiRoutes');
 const scene3dRoutes = require('./routes/scene3dRoutes');
 
 const app = express();
+app.set('trust proxy', 1);
 
 app.use(
   helmet({
@@ -26,14 +27,18 @@ app.use(
   })
 );
 
-const allowedOrigins = env.clientUrl.split(',').map((o) => o.trim());
+const allowedOrigins = env.clientUrl
+  .split(',')
+  .map((o) => o.trim().replace(/\/+$/, ''))
+  .filter(Boolean);
 app.use(
   cors({
     origin(origin, callback) {
-      if (!origin || allowedOrigins.includes(origin) || env.nodeEnv !== 'production') {
+      const normalized = origin ? origin.replace(/\/+$/, '') : '';
+      if (!normalized || allowedOrigins.includes(normalized) || env.nodeEnv !== 'production') {
         return callback(null, true);
       }
-      return callback(new Error('CORS policy blocked this origin.'));
+      return callback(new Error(`CORS policy blocked origin: ${origin}`));
     },
     credentials: true,
   })

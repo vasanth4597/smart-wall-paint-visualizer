@@ -14,6 +14,13 @@ async function connectDB() {
     const { MongoMemoryServer } = require('mongodb-memory-server');
     memoryServer = await MongoMemoryServer.create();
     uri = memoryServer.getUri();
+  } else if (
+    env.nodeEnv === 'production' &&
+    (!uri || uri.includes('127.0.0.1') || uri.includes('localhost'))
+  ) {
+    throw new Error(
+      'MONGODB_URI is not configured for production. Set a valid MongoDB Atlas connection string in your hosting environment variables.'
+    );
   }
 
   mongoose.set('strictQuery', true);

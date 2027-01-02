@@ -8,7 +8,7 @@ async function startServer() {
     await connectDB();
     await seedDatabaseIfEmpty();
 
-    const server = app.listen(env.port, () => {
+    const server = app.listen(env.port, '0.0.0.0', () => {
       console.log(`SMART WALL API running on port ${env.port} (${env.nodeEnv})`);
     });
 

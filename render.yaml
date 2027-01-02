@@ -1,21 +1,29 @@
 services:
   - type: web
     name: smart-wall-api
-    env: node
+    runtime: node
     rootDir: backend
-    buildCommand: npm install
+    buildCommand: npm install --omit=dev
     startCommand: npm start
     healthCheckPath: /api/health
     envVars:
       - key: NODE_ENV
         value: production
-      - key: PORT
-        value: 5000
+      - key: USE_IN_MEMORY_DB
+        value: "false"
       - key: MONGODB_URI
         sync: false
       - key: JWT_SECRET
         generateValue: true
       - key: CLIENT_URL
+        sync: false
+      - key: AI_PROVIDER
+        value: openrouter
+      - key: OPENROUTER_API_KEY
+        sync: false
+      - key: OPENROUTER_MODEL
+        value: nvidia/nemotron-3.5-super-vl:free
+      - key: GEMINI_API_KEY
         sync: false
       - key: CLOUDINARY_CLOUD_NAME
         sync: false
