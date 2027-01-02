@@ -19,7 +19,7 @@ import { AiRecommendation, Moodboard, Project } from '../core/models/types';
           <h1>Colour Intelligence &amp; Concepts.</h1>
         </div>
         <span class="status-tag" [class.live]="aiStatus().configured">
-          {{ aiStatus().configured ? ('Connected: ' + aiStatus().provider) : 'AI Provider Not Configured' }}
+          {{ aiStatus().configured ? 'AI Assistant Ready' : 'Temporarily Unavailable' }}
         </span>
       </header>
 
@@ -341,7 +341,7 @@ export class AiStudioComponent implements OnInit {
         },
         error: (err) => {
           this.busy.set(false);
-          this.makeoverReply.set(err.error?.message || 'AI provider is unavailable right now.');
+          this.makeoverReply.set(err.error?.message || 'SmartWall AI is temporarily unavailable. Please try again in a moment.');
           this.toast.error(err.error?.message || 'Room analysis failed.');
         },
       });
@@ -365,7 +365,7 @@ export class AiStudioComponent implements OnInit {
       },
       error: (err) => {
         this.busy.set(false);
-        this.consultReply.set(err.error?.message || 'AI consultation is unavailable without a configured provider.');
+        this.consultReply.set(err.error?.message || 'SmartWall AI is temporarily unavailable. Please try again in a moment.');
       },
     });
   }

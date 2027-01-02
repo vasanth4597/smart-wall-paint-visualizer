@@ -62,7 +62,7 @@ describe('SmartWall AI Backend Integration Tests', () => {
         .set('Authorization', `Bearer ${userToken}`)
         .send({ message: 'Suggest suitable colour combinations' });
       expect(res.status).toBe(503);
-      expect(res.body.message).toContain('SmartWall AI is not configured yet');
+      expect(res.body.message).toContain('SmartWall AI is temporarily unavailable');
     } finally {
       Object.assign(env.ai, backup);
     }

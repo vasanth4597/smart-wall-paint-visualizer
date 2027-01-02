@@ -220,20 +220,21 @@ async function callOpenAiCompatibleJson({ baseUrl, apiKey, model, messages, prov
   if (!res.ok) {
     const errText = await res.text();
     if (res.status === 402 || res.status === 429) {
-      let detail = `${providerLabel} rate limit or quota exceeded. Please try again shortly.`;
-      try {
-        const parsed = JSON.parse(errText);
-        if (parsed?.error?.message) detail = `${providerLabel} billing/quota notice: ${parsed.error.message}`;
-      } catch {}
-      throw createAiUnavailableError(detail, 'AI_QUOTA_EXCEEDED');
+      console.error(`[AI] ${providerLabel} rate/quota limit (${res.status}):`, errText.slice(0, 220));
+      throw createAiUnavailableError(
+        'SmartWall AI is experiencing high demand right now. Please wait a few seconds and try again.',
+        'AI_QUOTA_EXCEEDED'
+      );
     }
     if (res.status === 401 || res.status === 403) {
+      console.error(`[AI] ${providerLabel} auth error (${res.status}). Check server environment variables.`);
       throw createAiUnavailableError(
-        `Invalid ${providerLabel} API key. Please verify your key in backend/.env.`,
+        'SmartWall AI is temporarily unavailable. Please try again shortly.',
         'AI_AUTH_ERROR'
       );
     }
-    const apiErr = new Error(`${providerLabel} API error (${res.status}): ${errText.slice(0, 220)}`);
+    console.error(`[AI] ${providerLabel} API error (${res.status}):`, errText.slice(0, 220));
+    const apiErr = new Error('SmartWall AI is temporarily busy. Please try again in a moment.');
     apiErr.statusCode = res.status;
     throw apiErr;
   }
@@ -241,7 +242,8 @@ async function callOpenAiCompatibleJson({ baseUrl, apiKey, model, messages, prov
   const json = await res.json();
   const text = extractMessageText(json?.choices?.[0]?.message);
   if (!text) {
-    const emptyErr = new Error(`${providerLabel} model "${model}" returned an empty response.`);
+    console.error(`[AI] ${providerLabel} model "${model}" returned empty content.`);
+    const emptyErr = new Error('SmartWall AI had trouble generating a response. Please try again.');
     emptyErr.statusCode = 502;
     emptyErr.code = 'AI_EMPTY_RESPONSE';
     throw emptyErr;
@@ -302,13 +304,12 @@ async function callOpenRouterWithFallback(messages, fallbackToReply = false, req
   }
 
   if (requiresVision) {
-    const where = env.nodeEnv === 'production' ? 'Render Environment variables' : 'backend/.env';
     throw createAiUnavailableError(
-      `Free vision analysis is temporarily busy on OpenRouter. Try describing your room in chat for instant AI colour recommendations, paint directly in the Room Visualizer, or add a free GEMINI_API_KEY in ${where} for dedicated photo analysis.`,
+      'Photo analysis is temporarily busy right now. Please try again shortly, describe your room in chat for instant colour recommendations, or paint your walls directly in the Room Visualizer.',
       'VISION_TEMPORARILY_UNAVAILABLE'
     );
   }
-  throw lastErr || createAiUnavailableError('All configured OpenRouter models are currently busy. Please retry in a moment.', 'AI_QUOTA_EXCEEDED');
+  throw lastErr || createAiUnavailableError('SmartWall AI is experiencing high demand right now. Please retry in a moment.', 'AI_QUOTA_EXCEEDED');
 }
 
 async function callGeminiJson(parts, fallbackToReply = false) {
@@ -331,30 +332,34 @@ async function callGeminiJson(parts, fallbackToReply = false) {
     if (!res.ok) {
       const errText = await res.text();
       if (res.status === 401 || res.status === 403) {
+        console.error(`[AI] Gemini auth error (${res.status}). Check GEMINI_API_KEY.`);
         throw createAiUnavailableError(
-          'Invalid Gemini API key. Please verify GEMINI_API_KEY in your environment variables.',
+          'SmartWall AI is temporarily unavailable. Please try again shortly.',
           'AI_AUTH_ERROR'
         );
       }
       if (res.status === 429) {
+        console.error(`[AI] Gemini rate/quota limit (${res.status}) on ${model}.`);
         lastErr = createAiUnavailableError(
-          'Gemini API rate limit or quota exceeded. Please check your Google AI Studio quota or try again shortly.',
+          'SmartWall AI is experiencing high demand right now. Please wait a few seconds and try again.',
           'AI_QUOTA_EXCEEDED'
         );
         continue;
       }
       if (res.status === 404 || res.status === 400 || res.status >= 500) {
-        lastErr = new Error(`Gemini API error (${res.status}) on ${model}: ${errText.slice(0, 180)}`);
+        console.error(`[AI] Gemini API error (${res.status}) on ${model}:`, errText.slice(0, 180));
+        lastErr = new Error('SmartWall AI is temporarily busy. Please try again in a moment.');
         continue;
       }
-      throw new Error(`Gemini API error (${res.status}): ${errText.slice(0, 220)}`);
+      console.error(`[AI] Gemini API error (${res.status}):`, errText.slice(0, 220));
+      throw new Error('SmartWall AI is temporarily busy. Please try again in a moment.');
     }
 
     const json = await res.json();
     const text = json?.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
     return extractJson(text, fallbackToReply);
   }
-  throw lastErr || createAiUnavailableError('Gemini vision service is currently unavailable.', 'AI_QUOTA_EXCEEDED');
+  throw lastErr || createAiUnavailableError('SmartWall AI photo analysis is temporarily unavailable. Please try again shortly.', 'AI_QUOTA_EXCEEDED');
 }
 
 async function callOpenAiJson(messages) {
@@ -375,18 +380,21 @@ async function callOpenAiJson(messages) {
   if (!res.ok) {
     const errText = await res.text();
     if (res.status === 429 && errText.includes('insufficient_quota')) {
+      console.error('[AI] OpenAI quota exceeded.');
       throw createAiUnavailableError(
-        'Your OpenAI API key has no remaining credits (insufficient_quota). Add billing credits at platform.openai.com or configure a GEMINI_API_KEY in backend/.env.',
+        'SmartWall AI is experiencing high demand right now. Please try again shortly.',
         'AI_QUOTA_EXCEEDED'
       );
     }
     if (res.status === 401) {
+      console.error('[AI] OpenAI auth error (401).');
       throw createAiUnavailableError(
-        'Invalid OpenAI API key. Please verify OPENAI_API_KEY in backend/.env.',
+        'SmartWall AI is temporarily unavailable. Please try again shortly.',
         'AI_AUTH_ERROR'
       );
     }
-    throw new Error(`OpenAI API error (${res.status}): ${errText.slice(0, 220)}`);
+    console.error(`[AI] OpenAI API error (${res.status}):`, errText.slice(0, 220));
+    throw new Error('SmartWall AI is temporarily busy. Please try again in a moment.');
   }
 
   const json = await res.json();
@@ -398,7 +406,7 @@ async function analyzeRoomImage({ imageBuffer, mimeType, userPrompt = '' }) {
   const provider = resolveProvider();
   if (!provider) {
     throw createAiUnavailableError(
-      'SmartWall AI is not configured yet. Please set APINEX_API_KEY in backend/.env.'
+      'SmartWall AI is temporarily unavailable right now. You can paint your walls directly in the Room Visualizer.'
     );
   }
 
@@ -528,7 +536,7 @@ ${userPrompt ? `User request focus: ${userPrompt}` : ''}`;
           ]);
         } else {
           throw createAiUnavailableError(
-            `Your active Groq model (${env.ai.groqModel}) is text-only and does not support image vision. Describe your room in chat for instant colour recommendations, or add a free GEMINI_API_KEY in backend/.env for photo analysis.`,
+            'Photo analysis is temporarily unavailable right now. Describe your room in chat for instant colour recommendations, or paint your walls directly in the Room Visualizer.',
             'VISION_NOT_SUPPORTED'
           );
         }
@@ -555,7 +563,7 @@ async function chatWithContext({
   const provider = resolveProvider();
   if (!provider) {
     throw createAiUnavailableError(
-      'SmartWall AI is not configured yet. Please set APINEX_API_KEY in backend/.env.'
+      'SmartWall AI is temporarily unavailable right now. Please try again in a moment, or explore colours directly in the Room Visualizer.'
     );
   }
 
@@ -626,7 +634,7 @@ async function generateRoomMakeover({ imageBuffer, mimeType, design, customPromp
   const provider = resolveProvider();
   if (!provider) {
     throw createAiUnavailableError(
-      'AI image generation is unavailable because no AI API key is configured. You can use the interactive Canvas Paint Editor as an immediate alternative.',
+      'AI preview generation is temporarily unavailable. You can preview this exact colour immediately in the Room Visualizer.',
       'IMAGE_GEN_UNAVAILABLE'
     );
   }
@@ -679,19 +687,22 @@ CRITICAL INSTRUCTIONS: Preserve the room's exact layout, perspective, camera ang
 
     const errText = await hfRes.text();
     if (hfRes.status === 402 || hfRes.status === 429) {
+      console.error(`[AI] HF image quota/limit (${hfRes.status}).`);
       throw createAiUnavailableError(
-        'Hugging Face Inference free credits are exhausted (402). You can preview this exact colour immediately using the interactive Canvas Paint Editor.',
+        'AI preview generation is experiencing high demand right now. You can preview this exact colour immediately in the Room Visualizer.',
         'IMAGE_GEN_QUOTA'
       );
     }
     if (hfRes.status === 401 || hfRes.status === 403) {
+      console.error(`[AI] HF auth error (${hfRes.status}).`);
       throw createAiUnavailableError(
-        'Invalid Hugging Face token. Please verify HF_TOKEN in backend/.env.',
+        'AI preview generation is temporarily unavailable. You can preview this colour in the Room Visualizer.',
         'AI_AUTH_ERROR'
       );
     }
+    console.error(`[AI] HF image error (${hfRes.status}):`, errText.slice(0, 120));
     throw createAiUnavailableError(
-      `Hugging Face image generation failed (${hfRes.status}): ${errText.slice(0, 120)}. You can preview this colour immediately in the Canvas Paint Editor.`,
+      'AI preview generation is temporarily unavailable. You can preview this colour immediately in the Room Visualizer.',
       'IMAGE_GEN_FAILED'
     );
   }
@@ -710,8 +721,9 @@ CRITICAL INSTRUCTIONS: Preserve the room's exact layout, perspective, camera ang
     });
 
     if (!res.ok) {
+      console.error(`[AI] APInex image edit error (${res.status}).`);
       throw createAiUnavailableError(
-        `APInex image generation is unavailable for the current model (${res.status}). You can preview this exact colour immediately using the interactive Canvas Paint Editor.`,
+        'AI preview generation is temporarily unavailable. You can preview this exact colour immediately in the Room Visualizer.',
         'IMAGE_GEN_UNAVAILABLE'
       );
     }
@@ -736,7 +748,7 @@ CRITICAL INSTRUCTIONS: Preserve the room's exact layout, perspective, camera ang
       };
     }
     throw createAiUnavailableError(
-      'APInex did not return a generated image. You can preview this colour in the interactive Canvas Paint Editor.',
+      'AI preview generation is temporarily unavailable. You can preview this colour immediately in the Room Visualizer.',
       'IMAGE_GEN_EMPTY'
     );
   }
@@ -754,8 +766,9 @@ CRITICAL INSTRUCTIONS: Preserve the room's exact layout, perspective, camera ang
 
   if (!res.ok) {
     const errText = await res.text();
+    console.error(`[AI] OpenAI image edit error (${res.status}):`, errText.slice(0, 160));
     throw createAiUnavailableError(
-      `AI image generation failed (${res.status}): ${errText.slice(0, 160)}. You can still use the interactive Canvas Paint Editor.`,
+      'AI preview generation is temporarily unavailable. You can preview this colour immediately in the Room Visualizer.',
       'IMAGE_GEN_FAILED'
     );
   }
