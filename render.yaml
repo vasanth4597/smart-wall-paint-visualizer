@@ -19,7 +19,7 @@ services:
       - key: CLIENT_URL
         sync: false
       - key: AI_PROVIDER
-        value: openrouter
+        value: auto
       - key: OPENROUTER_API_KEY
         sync: false
       - key: OPENROUTER_MODEL

@@ -302,8 +302,9 @@ async function callOpenRouterWithFallback(messages, fallbackToReply = false, req
   }
 
   if (requiresVision) {
+    const where = env.nodeEnv === 'production' ? 'Render Environment variables' : 'backend/.env';
     throw createAiUnavailableError(
-      'OpenRouter free vision models are temporarily busy or unavailable upstream (rate-limited / safety screening outage). Please retry shortly, describe your room in chat for instant AI colour recommendations, paint directly in the Canvas Editor, or add a free GEMINI_API_KEY in backend/.env for dedicated photo analysis.',
+      `Free vision analysis is temporarily busy on OpenRouter. Try describing your room in chat for instant AI colour recommendations, paint directly in the Room Visualizer, or add a free GEMINI_API_KEY in ${where} for dedicated photo analysis.`,
       'VISION_TEMPORARILY_UNAVAILABLE'
     );
   }
@@ -311,39 +312,49 @@ async function callOpenRouterWithFallback(messages, fallbackToReply = false, req
 }
 
 async function callGeminiJson(parts, fallbackToReply = false) {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${env.ai.geminiTextModel}:generateContent?key=${env.ai.geminiApiKey}`;
-  const res = await fetchWithTimeout(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      contents: [{ role: 'user', parts }],
-      generationConfig: {
-        temperature: 0.55,
-        responseMimeType: 'application/json',
-      },
-    }),
-  });
+  const models = [...new Set([env.ai.geminiTextModel || 'gemini-2.5-flash', 'gemini-2.5-flash', 'gemini-2.0-flash'])];
+  let lastErr = null;
+  for (const model of models) {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${env.ai.geminiApiKey}`;
+    const res = await fetchWithTimeout(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts }],
+        generationConfig: {
+          temperature: 0.45,
+          responseMimeType: 'application/json',
+        },
+      }),
+    });
 
-  if (!res.ok) {
-    const errText = await res.text();
-    if (res.status === 429) {
-      throw createAiUnavailableError(
-        'Gemini API rate limit or quota exceeded. Please check your Google AI Studio quota or try again shortly.',
-        'AI_QUOTA_EXCEEDED'
-      );
+    if (!res.ok) {
+      const errText = await res.text();
+      if (res.status === 401 || res.status === 403) {
+        throw createAiUnavailableError(
+          'Invalid Gemini API key. Please verify GEMINI_API_KEY in your environment variables.',
+          'AI_AUTH_ERROR'
+        );
+      }
+      if (res.status === 429) {
+        lastErr = createAiUnavailableError(
+          'Gemini API rate limit or quota exceeded. Please check your Google AI Studio quota or try again shortly.',
+          'AI_QUOTA_EXCEEDED'
+        );
+        continue;
+      }
+      if (res.status === 404 || res.status === 400 || res.status >= 500) {
+        lastErr = new Error(`Gemini API error (${res.status}) on ${model}: ${errText.slice(0, 180)}`);
+        continue;
+      }
+      throw new Error(`Gemini API error (${res.status}): ${errText.slice(0, 220)}`);
     }
-    if (res.status === 401 || res.status === 403) {
-      throw createAiUnavailableError(
-        'Invalid Gemini API key. Please verify GEMINI_API_KEY in backend/.env.',
-        'AI_AUTH_ERROR'
-      );
-    }
-    throw new Error(`Gemini API error (${res.status}): ${errText.slice(0, 220)}`);
+
+    const json = await res.json();
+    const text = json?.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
+    return extractJson(text, fallbackToReply);
   }
-
-  const json = await res.json();
-  const text = json?.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
-  return extractJson(text, fallbackToReply);
+  throw lastErr || createAiUnavailableError('Gemini vision service is currently unavailable.', 'AI_QUOTA_EXCEEDED');
 }
 
 async function callOpenAiJson(messages) {
@@ -487,7 +498,18 @@ ${userPrompt ? `User request focus: ${userPrompt}` : ''}`;
     if (provider === 'apinex') {
       raw = await callApinexJson(visionMessages, false);
     } else if (provider === 'openrouter') {
-      raw = await callOpenRouterWithFallback(visionMessages, false, true);
+      try {
+        raw = await callOpenRouterWithFallback(visionMessages, false, true);
+      } catch (orErr) {
+        if (env.ai.geminiApiKey) {
+          raw = await callGeminiJson([
+            { text: systemPrompt },
+            { inlineData: { mimeType, data: imageBuffer.toString('base64') } },
+          ]);
+        } else {
+          throw orErr;
+        }
+      }
     } else if (provider === 'groq') {
       try {
         raw = await callOpenAiCompatibleJson({
@@ -622,7 +644,7 @@ CRITICAL INSTRUCTIONS: Preserve the room's exact layout, perspective, camera ang
     return testAdapter.generateDesign({ imageBuffer, mimeType, design, prompt });
   }
 
-  if (provider === 'groq' || provider === 'openrouter') {
+  if (provider === 'groq' || provider === 'openrouter' || (provider === 'gemini' && !env.ai.openaiApiKey && !env.ai.hfToken)) {
     return {
       mode: 'ai_canvas_preview',
       description: `AI-guided wall preview with ${design.primaryColor} (${design.primaryHex}) in ${design.finish || 'Matte'} finish.`,
